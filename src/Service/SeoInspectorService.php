@@ -100,7 +100,7 @@ final class SeoInspectorService {
     $max = 3;
     $details = ['issues' => []];
 
-    $title_text = trim((string) $entity->label());
+    $title_text = trim((string) $entity->label(), " \n\r\t\v\0");
     if (empty($title_text)) {
       $details['issues'][] = 'No page title found.';
       return ['score' => $score, 'max' => $max, 'details' => $details];
@@ -254,7 +254,7 @@ final class SeoInspectorService {
   private function checkHeadingHierarchy(\DOMDocument $doc, EntityInterface $entity): array {
     $headings = [];
 
-    $entity_label = trim((string) $entity->label());
+    $entity_label = trim((string) $entity->label(), " \n\r\t\v\0");
     if (!empty($entity_label)) {
       $headings[] = ['level' => 1, 'text' => $entity_label];
     }
@@ -264,7 +264,7 @@ final class SeoInspectorService {
       foreach ($elements as $el) {
         $headings[] = [
           'level' => $level,
-          'text' => trim($el->textContent),
+          'text' => trim($el->textContent, " \n\r\t\v\0"),
         ];
       }
     }
@@ -333,7 +333,7 @@ final class SeoInspectorService {
       if (!$img->hasAttribute('alt')) {
         $missing_alt++;
       }
-      elseif (trim($img->getAttribute('alt')) === '') {
+      elseif (trim($img->getAttribute('alt'), " \n\r\t\v\0") === '') {
         $empty_alt++;
       }
       else {
@@ -400,7 +400,7 @@ final class SeoInspectorService {
       $text = $doc->textContent;
     }
 
-    $text = preg_replace('/\s+/', ' ', trim($text)) ?? '';
+    $text = preg_replace('/\s+/', ' ', trim($text, " \n\r\t\v\0")) ?? '';
     $word_count = str_word_count($text);
 
     $details = [
@@ -454,7 +454,7 @@ final class SeoInspectorService {
         continue;
       }
 
-      $anchor_text = trim($link->textContent);
+      $anchor_text = trim($link->textContent, " \n\r\t\v\0");
       if (empty($anchor_text) && !$link->getElementsByTagName('img')->length) {
         $empty_anchor++;
       }
@@ -608,7 +608,7 @@ final class SeoInspectorService {
 
     foreach ($scripts as $script) {
       if ($script->getAttribute('type') === 'application/ld+json') {
-        $content = trim($script->textContent);
+        $content = trim($script->textContent, " \n\r\t\v\0");
         $decoded = json_decode($content, TRUE);
         if ($decoded !== NULL) {
           $json_ld_items[] = $decoded;
@@ -708,7 +708,7 @@ final class SeoInspectorService {
     $text = strip_tags($html);
     $text = str_replace('&nbsp;', ' ', $text);
     $text = preg_replace('/\s+/', ' ', $text) ?? '';
-    return trim($text);
+    return trim($text, " \n\r\t\v\0");
   }
 
   /**

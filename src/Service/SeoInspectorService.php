@@ -6,9 +6,12 @@ namespace Drupal\analyze_seo\Service;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\DependencyInjection\DependencySerializationTrait;
+use Drupal\Core\Entity\ContentEntityInterface;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Render\RendererInterface;
+use Drupal\Core\Template\Attribute;
+use Drupal\metatag\MetatagManagerInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
@@ -19,10 +22,11 @@ final class SeoInspectorService {
   use DependencySerializationTrait;
 
   public function __construct(
-    private readonly EntityTypeManagerInterface $entityTypeManager,
-    private readonly RendererInterface $renderer,
-    private readonly ConfigFactoryInterface $configFactory,
-    private readonly RequestStack $requestStack,
+    protected readonly EntityTypeManagerInterface $entityTypeManager,
+    protected readonly RendererInterface $renderer,
+    protected readonly ConfigFactoryInterface $configFactory,
+    protected readonly RequestStack $requestStack,
+    protected readonly ?MetatagManagerInterface $metatagManager = NULL,
   ) {}
 
   /**
@@ -43,13 +47,15 @@ final class SeoInspectorService {
     $config = $this->configFactory->get('analyze_seo.settings');
     $checks = $config->get('checks') ?: [];
 
+    $head = $this->buildHeadMarkup($entity);
+
     $doc = new \DOMDocument();
-    @$doc->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+    @$doc->loadHTML('<?xml encoding="UTF-8"><html><head>' . $head . '</head><body>' . $html . '</body></html>', LIBXML_NOERROR | LIBXML_NOWARNING);
 
     $results = [];
 
     if (!empty($checks['title_tag'])) {
-      $results['title_tag'] = $this->checkTitleTag($entity);
+      $results['title_tag'] = $this->checkTitleTag($doc, $entity);
     }
     if (!empty($checks['meta_description'])) {
       $results['meta_description'] = $this->checkMetaDescription($doc);
@@ -83,24 +89,31 @@ final class SeoInspectorService {
   }
 
   /**
-   * Checks page title presence and length using the entity label.
+   * Checks page title presence and length.
    *
-   * Drupal renders the entity label as the page title tag on canonical pages,
-   * but the entity view builder does not include the <title> element. We use
-   * the entity label directly to match what search engines see.
+   * Uses the <title> element built from the entity's meta tags when available,
+   * falling back to the entity label, which Drupal renders as the page title
+   * on canonical pages.
    *
+   * @param \DOMDocument $doc
+   *   The parsed HTML document.
    * @param \Drupal\Core\Entity\EntityInterface $entity
    *   The entity.
    *
    * @return array{score: int, max: int, details: array<string, mixed>}
    *   Check result.
    */
-  private function checkTitleTag(EntityInterface $entity): array {
+  private function checkTitleTag(\DOMDocument $doc, EntityInterface $entity): array {
     $score = 0;
     $max = 3;
     $details = ['issues' => []];
 
-    $title_text = trim((string) $entity->label());
+    // Only look in the head: an inline SVG in the content can have a <title>.
+    $title = (new \DOMXPath($doc))->query('/html/head/title')->item(0);
+    $title_text = $title ? trim($title->textContent, " \n\r\t\v\0") : '';
+    if ($title_text === '') {
+      $title_text = trim((string) $entity->label(), " \n\r\t\v\0");
+    }
     if (empty($title_text)) {
       $details['issues'][] = 'No page title found.';
       return ['score' => $score, 'max' => $max, 'details' => $details];
@@ -254,7 +267,7 @@ final class SeoInspectorService {
   private function checkHeadingHierarchy(\DOMDocument $doc, EntityInterface $entity): array {
     $headings = [];
 
-    $entity_label = trim((string) $entity->label());
+    $entity_label = trim((string) $entity->label(), " \n\r\t\v\0");
     if (!empty($entity_label)) {
       $headings[] = ['level' => 1, 'text' => $entity_label];
     }
@@ -264,7 +277,7 @@ final class SeoInspectorService {
       foreach ($elements as $el) {
         $headings[] = [
           'level' => $level,
-          'text' => trim($el->textContent),
+          'text' => trim($el->textContent, " \n\r\t\v\0"),
         ];
       }
     }
@@ -333,7 +346,7 @@ final class SeoInspectorService {
       if (!$img->hasAttribute('alt')) {
         $missing_alt++;
       }
-      elseif (trim($img->getAttribute('alt')) === '') {
+      elseif (trim($img->getAttribute('alt'), " \n\r\t\v\0") === '') {
         $empty_alt++;
       }
       else {
@@ -400,7 +413,7 @@ final class SeoInspectorService {
       $text = $doc->textContent;
     }
 
-    $text = preg_replace('/\s+/', ' ', trim($text)) ?? '';
+    $text = preg_replace('/\s+/', ' ', trim($text, " \n\r\t\v\0")) ?? '';
     $word_count = str_word_count($text);
 
     $details = [
@@ -454,7 +467,7 @@ final class SeoInspectorService {
         continue;
       }
 
-      $anchor_text = trim($link->textContent);
+      $anchor_text = trim($link->textContent, " \n\r\t\v\0");
       if (empty($anchor_text) && !$link->getElementsByTagName('img')->length) {
         $empty_anchor++;
       }
@@ -608,7 +621,7 @@ final class SeoInspectorService {
 
     foreach ($scripts as $script) {
       if ($script->getAttribute('type') === 'application/ld+json') {
-        $content = trim($script->textContent);
+        $content = trim($script->textContent, " \n\r\t\v\0");
         $decoded = json_decode($content, TRUE);
         if ($decoded !== NULL) {
           $json_ld_items[] = $decoded;
@@ -639,7 +652,20 @@ final class SeoInspectorService {
     }
     $details['schemas_found'] = $types;
 
-    $content_types = ['Article', 'BlogPosting', 'NewsArticle', 'HowTo', 'Product', 'Recipe', 'Review', 'Report', 'TechArticle', 'ScholarlyArticle', 'WebPage', 'FAQPage'];
+    $content_types = [
+      'Article',
+      'BlogPosting',
+      'NewsArticle',
+      'HowTo',
+      'Product',
+      'Recipe',
+      'Review',
+      'Report',
+      'TechArticle',
+      'ScholarlyArticle',
+      'WebPage',
+      'FAQPage',
+    ];
     $has_content_type = FALSE;
     foreach ($types as $type) {
       $flat_types = is_array($type) ? $type : [$type];
@@ -695,7 +721,7 @@ final class SeoInspectorService {
     $text = strip_tags($html);
     $text = str_replace('&nbsp;', ' ', $text);
     $text = preg_replace('/\s+/', ' ', $text) ?? '';
-    return trim($text);
+    return trim($text, " \n\r\t\v\0");
   }
 
   /**
@@ -708,8 +734,42 @@ final class SeoInspectorService {
    *   SHA-256 hash of the rendered content.
    */
   public function generateContentHash(EntityInterface $entity): string {
-    $html = $this->renderEntity($entity);
+    $html = $this->buildHeadMarkup($entity) . $this->renderEntity($entity);
     return hash('sha256', $html);
+  }
+
+  /**
+   * Builds the <head> markup for an entity from its meta tags.
+   *
+   * The entity view builder does not render the page <head>, so meta tags,
+   * canonical links and the title tag provided by the Metatag module are
+   * generated here to be inspected alongside the rendered content.
+   *
+   * @param \Drupal\Core\Entity\EntityInterface $entity
+   *   The entity.
+   *
+   * @return string
+   *   The head markup, or an empty string if Metatag is not available.
+   */
+  private function buildHeadMarkup(EntityInterface $entity): string {
+    if (!$this->metatagManager || !$entity instanceof ContentEntityInterface) {
+      return '';
+    }
+
+    $tags = $this->metatagManager->tagsFromEntityWithDefaults($entity);
+    $elements = $this->metatagManager->generateRawElements($tags, $entity);
+
+    $head = '';
+    foreach ($elements as $key => $element) {
+      $attributes = $element['#attributes'] ?? [];
+      if ($key === 'title' && isset($attributes['content'])) {
+        $head .= '<title>' . htmlspecialchars((string) $attributes['content'], ENT_QUOTES, 'UTF-8') . '</title>';
+      }
+      elseif (in_array($element['#tag'] ?? '', ['meta', 'link'], TRUE)) {
+        $head .= '<' . $element['#tag'] . (new Attribute($attributes)) . '>';
+      }
+    }
+    return $head;
   }
 
   /**

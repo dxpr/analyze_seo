@@ -1,12 +1,23 @@
 services:
   analyze_seo.storage:
     class: Drupal\analyze_seo\Service\SeoStorageService
-    arguments: ['@database', '@config.factory', '@datetime.time']
+    arguments: ['@database', '@datetime.time']
 
   analyze_seo.content_inspector:
     class: Drupal\analyze_seo\Service\SeoInspectorService
-    arguments: ['@entity_type.manager', '@renderer', '@config.factory', '@request_stack']
+    arguments: ['@entity_type.manager', '@renderer', '@config.factory', '@request_stack', '@?metatag.manager']
 
   logger.channel.analyze_seo:
     parent: logger.channel_base
     arguments: ['analyze_seo']
+
+  Drupal\analyze_seo\Hook\AnalyzeSeoHooks:
+    class: Drupal\analyze_seo\Hook\AnalyzeSeoHooks
+    autowire: true
+    arguments:
+      - '@analyze_seo.storage'
+      - '@current_user'
+
+  Drupal\analyze_seo\Hook\AnalyzeSeoViewsHooks:
+    class: Drupal\analyze_seo\Hook\AnalyzeSeoViewsHooks
+    autowire: true

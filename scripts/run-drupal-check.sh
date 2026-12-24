@@ -40,8 +40,9 @@ if [ ! -L "web/modules/contrib/analyze_seo" ]; then
 fi
 
 # Install the module dependencies for PHPStan analysis
-# drupal/ai is optional at runtime, but the AI code paths need its classes for analysis.
-composer require 'drupal/analyze:^1.3' 'drupal/views_color_scales:^1.1' 'drupal/ai:^1.0' --no-interaction
+# drupal/ai and drupal/metatag are optional at runtime, but the code that uses
+# them needs their classes for analysis.
+composer require 'drupal/analyze:^1.3' 'drupal/views_color_scales:^1.1' 'drupal/ai:^1.0' 'drupal/metatag:^2.0' --no-interaction
 
 # Install PHPStan extensions for Drupal 11 and Drush for command analysis
 composer require --dev phpstan/phpstan mglaman/phpstan-drupal phpstan/phpstan-deprecation-rules drush/drush --with-all-dependencies --no-interaction

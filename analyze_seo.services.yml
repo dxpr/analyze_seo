@@ -5,7 +5,7 @@ services:
 
   analyze_seo.content_inspector:
     class: Drupal\analyze_seo\Service\SeoInspectorService
-    arguments: ['@entity_type.manager', '@renderer', '@config.factory', '@request_stack']
+    arguments: ['@entity_type.manager', '@renderer', '@config.factory', '@request_stack', '@?metatag.manager']
 
   logger.channel.analyze_seo:
     parent: logger.channel_base

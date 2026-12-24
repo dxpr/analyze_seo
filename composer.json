@@ -14,6 +14,7 @@
     "drupal/views_color_scales": ">=1.1.0"
   },
   "suggest": {
-    "drupal/ai": "Enables AI-powered keyword coherence and readability checks."
+    "drupal/ai": "Enables AI-powered keyword coherence and readability checks.",
+    "drupal/metatag": "Lets the title, description, canonical and Open Graph checks read the tags set in Metatag."
   }
 }
